@@ -73,7 +73,9 @@ def prepare_hourly(h: pd.DataFrame, hp: dict, swing_k: int | None):
 
 
 def run_version(version: str, h: pd.DataFrame, daily: pd.DataFrame, zones: dict[int, list[Zone]],
-                cfg: dict, excluded: set) -> tuple[list[Setup], Counter]:
+                cfg: dict, excluded: set, log: list | None = None) -> tuple[list[Setup], Counter]:
+    """`log`, if given, receives (bar_end, kind, direction) for triggers, blocked triggers and
+    missing swing references, so funnels can be restricted to a period."""
     hp, va, vb = cfg["hourly"], cfg["version_a"], cfg["version_b"]
     tick = cfg["contract"]["tick_size"]
     h = h.sort_values("end").reset_index(drop=True)
@@ -158,8 +160,10 @@ def run_version(version: str, h: pd.DataFrame, daily: pd.DataFrame, zones: dict[
                         else (lo[i] <= edge - va["sweep_min_ticks_beyond_zone"] * tick and cl[i] > edge)
                     if not (prev_ok and swept):
                         continue
-                    funnel[f"triggers"] += 1
+                    funnel["triggers"] += 1
                     funnel[f"triggers_{'long' if d == LONG else 'short'}"] += 1
+                    if log is not None:
+                        log.append((ends[i], "trigger", d))
                 else:
                     if d == LONG:
                         hit = cl[i] >= z.top + vb["break_atr_mult"] * atr[i] and cl[i - 1] <= z.top
@@ -169,14 +173,20 @@ def run_version(version: str, h: pd.DataFrame, daily: pd.DataFrame, zones: dict[
                         continue
                     funnel["triggers"] += 1
                     funnel[f"triggers_{'long' if d == LONG else 'short'}"] += 1
+                    if log is not None:
+                        log.append((ends[i], "trigger", d))
                 if any(s.direction == d and s.zone.overlaps(z) for s in live):
                     funnel["blocked_overlapping_live_setup"] += 1
+                    if log is not None:
+                        log.append((ends[i], "blocked_overlapping_live_setup", d))
                     continue
                 s = Setup(version, d, z, i, ends[i])
                 if version == "A":
                     ref = last_sl[i] if d == SHORT else last_sh[i]
                     if ref < 0:
                         funnel["no_swing_reference"] += 1
+                        if log is not None:
+                            log.append((ends[i], "no_swing_reference", d))
                         continue
                     s.sweep_i, s.sweep_end = i, ends[i]
                     s.extreme = hi[i] if d == SHORT else lo[i]
