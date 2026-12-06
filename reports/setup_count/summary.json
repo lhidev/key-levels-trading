@@ -1,0 +1,76 @@
+{
+  "zones": {
+    "trade_dates": 2516,
+    "zone_days": 27025,
+    "mean_zones_per_trade_date": 10.74,
+    "distinct_zones": 939
+  },
+  "versions": {
+    "A": {
+      "gate": "PASS",
+      "distinct_total": 374,
+      "distinct_validation": 134,
+      "raw_total": 376,
+      "distinct_by_year": {
+        "2015": 45,
+        "2016": 56,
+        "2017": 6,
+        "2018": 24,
+        "2019": 61,
+        "2020": 38,
+        "2021": 10,
+        "2022": 57,
+        "2023": 38,
+        "2024": 39
+      },
+      "funnel": {
+        "sweeps (triggers)": 2752,
+        "blocked: overlapping live setup": 745,
+        "no confirmed swing reference": 0,
+        "setups started": 2007,
+        "cancelled: close_beyond_sweep_extreme": 829,
+        "cancelled: excluded_date": 2,
+        "expired: no_confirmation": 396,
+        "confirmed (all times)": 780,
+        "confirmed outside entry window: not_nyse_trading_day": 33,
+        "confirmed outside entry window: outside_10_15": 370,
+        "confirmed in entry window (raw)": 376,
+        "confirmed in entry window (distinct bars)": 374,
+        "confirmed outside entry window: at_or_after_flat_time": 1
+      }
+    },
+    "B": {
+      "gate": "FAIL",
+      "distinct_total": 77,
+      "distinct_validation": 17,
+      "raw_total": 77,
+      "distinct_by_year": {
+        "2015": 11,
+        "2016": 15,
+        "2017": 2,
+        "2018": 10,
+        "2019": 11,
+        "2020": 9,
+        "2021": 2,
+        "2022": 8,
+        "2023": 4,
+        "2024": 5
+      },
+      "funnel": {
+        "breaks (triggers)": 1759,
+        "blocked: overlapping live setup": 203,
+        "setups started": 1556,
+        "retest sweeps": 536,
+        "cancelled: close_through_zone": 582,
+        "cancelled: excluded_date": 3,
+        "expired: no_confirmation": 181,
+        "expired: no_sweep": 617,
+        "confirmed (all times)": 173,
+        "confirmed outside entry window: not_nyse_trading_day": 7,
+        "confirmed outside entry window: outside_10_15": 89,
+        "confirmed in entry window (raw)": 77,
+        "confirmed in entry window (distinct bars)": 77
+      }
+    }
+  }
+}
