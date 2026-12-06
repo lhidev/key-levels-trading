@@ -205,25 +205,28 @@ function Chart(cv,spec){
     let y0=Math.min(...ys),y1=Math.max(...ys);const pad=(y1-y0)*.06||1;y0-=pad;y1+=pad;
     const Y=v=>T+(y1-v)/(y1-y0)*ph,bw=pw/n,X=i=>4+(i-st.i0+.5)*bw;
     g.fillStyle=css("--zone");g.fillRect(4,Y(spec.band[1]),pw,Math.max(1,Y(spec.band[0])-Y(spec.band[1])));
+    g.save();g.strokeStyle="rgba(230,140,0,.9)";g.lineWidth=1;g.strokeRect(4,Y(spec.band[1]),pw,Math.max(1,Y(spec.band[0])-Y(spec.band[1])));g.restore();
     g.font="11px system-ui";g.fillStyle=css("--muted");g.strokeStyle=css("--line");g.lineWidth=1;
     const step=(y1-y0)/5;for(let k=0;k<=5;k++){const v=y0+k*step;g.beginPath();g.moveTo(4,Y(v));g.lineTo(4+pw,Y(v));g.stroke();g.fillText(fmt(v),pw+8,Y(v)+4);}
     const every=Math.max(1,Math.ceil(n/6));
     for(let i=st.i0;i<st.i1;i++){const b=spec.bars[i];
       if(b[5]){g.save();g.setLineDash([3,3]);g.strokeStyle=css("--muted");g.beginPath();g.moveTo(X(i)-bw/2,T);g.lineTo(X(i)-bw/2,T+ph);g.stroke();g.restore();}
-      if(b[4]&&(i-st.i0)%every===0){g.fillStyle=css("--muted");g.fillText(b[4],X(i)-14,H-5);}
+      if(b[4]&&(i-st.i0)%every===0){g.fillStyle=css("--muted");g.fillText(b[4],Math.max(2,Math.min(W-R-30,X(i)-14)),H-5);}
       const up=b[3]>=b[0],col=up?css("--up"):css("--down");g.strokeStyle=col;g.fillStyle=col;
       g.beginPath();g.moveTo(X(i),Y(b[1]));g.lineTo(X(i),Y(b[2]));g.stroke();
       const top=Y(Math.max(b[0],b[3])),h=Math.max(1,Math.abs(Y(b[0])-Y(b[3]))),w=Math.max(1,bw*.65);
       if(up){g.strokeRect(X(i)-w/2,top,w,h);}else{g.fillRect(X(i)-w/2,top,w,h);}
     }
-    (spec.lines||[]).forEach(l=>{if(l.y==null)return;g.save();g.strokeStyle=l.color;g.lineWidth=1.5;if(l.dash)g.setLineDash(l.dash);
-      g.beginPath();g.moveTo(4,Y(l.y));g.lineTo(4+pw,Y(l.y));g.stroke();g.restore();g.fillStyle=l.color;g.fillText(l.label,6,Y(l.y)-3);});
+    const ls=(spec.lines||[]).filter(l=>l.y!=null).sort((p,q)=>Y(p.y)-Y(q.y));let lastY=-1e9;
+    ls.forEach(l=>{g.save();g.strokeStyle=l.color;g.lineWidth=1.5;if(l.dash)g.setLineDash(l.dash);
+      g.beginPath();g.moveTo(4,Y(l.y));g.lineTo(4+pw,Y(l.y));g.stroke();g.restore();
+      let ty=Y(l.y)-3;if(ty-lastY<12)ty=lastY+12;lastY=ty;g.fillStyle=l.color;g.font="bold 11px system-ui";g.fillText(l.label,6,ty);g.font="11px system-ui";});
     (spec.marks||[]).forEach(m=>{if(m.i<st.i0||m.i>=st.i1)return;const x=X(m.i),y=Y(m.y);g.fillStyle=m.color;g.beginPath();
       const s=6,dn=m.above;if(dn){g.moveTo(x,y-3);g.lineTo(x-s,y-3-s*1.6);g.lineTo(x+s,y-3-s*1.6);}else{g.moveTo(x,y+3);g.lineTo(x-s,y+3+s*1.6);g.lineTo(x+s,y+3+s*1.6);}
       g.fill();if(m.label){g.font="bold 11px system-ui";g.fillText(m.label,x-4,dn?y-14-s:y+16+s);g.font="11px system-ui";}});
   }
   function clamp(){const n=spec.bars.length;let w=Math.max(10,Math.min(n,st.i1-st.i0));if(st.i0<0)st.i0=0;st.i1=st.i0+w;if(st.i1>n){st.i1=n;st.i0=n-w;}}
-  function zoom(f,cx){const w=st.i1-st.i0,c=st.i0+(cx==null?.5:cx)*w,nw=Math.round(w*f);st.i0=Math.round(c-(cx==null?.5:cx)*nw);st.i1=st.i0+nw;clamp();draw();}
+  function zoom(f,cx){if(cx==null)cx=1;const w=st.i1-st.i0,c=st.i0+cx*w,nw=Math.round(w*f);st.i0=Math.round(c-cx*nw);st.i1=st.i0+nw;clamp();draw();}
   function pan(k){st.i0+=k;st.i1+=k;clamp();draw();}
   cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX});if(ptrs.size===2){const p=[...ptrs.values()];pinch={d:Math.abs(p[0].x-p[1].x),i0:st.i0,i1:st.i1};}});
   cv.addEventListener("pointermove",e=>{if(!ptrs.has(e.pointerId))return;const prev=ptrs.get(e.pointerId);
@@ -255,7 +258,7 @@ function renderSetup(k){
   <div class="legend muted"><span>S = sweep bar</span><span>C = confirmation bar</span><span>W = swing bar</span>
   <span><i class="sw" style="background:var(--swing)"></i>swing level</span><span><i class="sw" style="background:var(--entry)"></i>entry</span>
   <span><i class="sw" style="background:var(--stop)"></i>stop</span><span><i class="sw" style="background:var(--target)"></i>2R target</span>
-  <span>dashed verticals = new trade date (18:00 ET)</span></div>
+  <span>dashed verticals = new trade date (18:00 ET)</span><span>+/− zoom toward the latest bar; drag or pinch the chart</span></div>
   ${hrs.swing_bars_before>0?`<div class="muted">Swing bar is ${hrs.swing_bars_before} bars before this window (its level is drawn).</div>`:""}
   <div class="muted">Entry = next 1-minute open after the confirmation close${inf.entry_minute_delay>0?` (${inf.entry_minute_delay} min later)`:""}, incl. 2 ticks slippage. Risk ${inf.risk_points} pts.</div>`;
   const cv2=document.createElement("canvas");cv2.style.height="300px";c2.appendChild(cv2);app.appendChild(c2);
