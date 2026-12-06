@@ -11,6 +11,12 @@ from klbt.levels import zone_table
 from klbt.signals import entry_window, run_version
 
 
+# Version B was closed as FAIL at the stage-2b setup-count gate (2026-12-06). Its code is kept for
+# the record but it is excluded from every later run.
+ACTIVE_VERSIONS = ("A",)
+CLOSED_VERSIONS = {"B": "FAIL at stage 2b setup-count gate (77 < 100 total, 17 < 30 in 2022-2024)"}
+
+
 def excluded_dates(cfg: dict) -> set:
     return {pd.Timestamp(e["date"]) for e in cfg["data"]["gaps"]["excluded_trade_dates"]}
 

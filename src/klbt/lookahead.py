@@ -17,7 +17,7 @@ from klbt.data.bars import point_in_time
 from klbt.data.calendar import ET, nyse_schedule
 from klbt.levels import zone_table
 from klbt.signals import entry_window, run_version
-from klbt.strategy import excluded_dates
+from klbt.strategy import ACTIVE_VERSIONS, excluded_dates
 
 
 def signal_state(cont, cfg, nyse, as_of=None, versions=("A", "B")):
@@ -94,7 +94,7 @@ def _init(path, cfg):
 
 
 def _check(cut):
-    st = signal_state(_G["cont"], _G["cfg"], _G["nyse"], cut)
+    st = signal_state(_G["cont"], _G["cfg"], _G["nyse"], cut, ACTIVE_VERSIONS)
     return cut, st
 
 
@@ -110,14 +110,14 @@ def main(argv=None):
     cont = pd.read_parquet(path)
     nyse = nyse_schedule("2012-06-01", "2024-12-31")
     start, end = "2015-01-02", "2024-12-31 17:59"
-    full = signal_state(cont, cfg, nyse, None)
+    full = signal_state(cont, cfg, nyse, None, ACTIVE_VERSIONS)
     cuts = special_cuts(start, end) + random_cuts(cont, args.cuts, cfg["report"]["seed"], start, end) \
-        + event_cuts(full, args.cuts // 2, cfg["report"]["seed"] + 1)
+        + event_cuts(full, args.cuts // 2, cfg["report"]["seed"] + 1, ACTIVE_VERSIONS)
     cuts = [c for c in cuts if c >= pd.Timestamp(start, tz=ET)]
     failures = {}
     with ProcessPoolExecutor(args.workers, initializer=_init, initargs=(path, cfg)) as ex:
         for cut, st in ex.map(_check, cuts):
-            p = compare(full, st, cut)
+            p = compare(full, st, cut, ACTIVE_VERSIONS)
             if p:
                 failures[str(cut)] = p
             print(("FAIL " if p else "ok   ") + str(cut.tz_convert(ET)), flush=True)
@@ -125,7 +125,7 @@ def main(argv=None):
     out = ROOT / "reports" / "lookahead_real_data.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(dict(result, cut_times=[str(c) for c in cuts], failure_detail=failures), indent=2))
-    log_run("lookahead-test-A+B", f"{start}..{end}", result)
+    log_run("lookahead-test-" + "+".join(ACTIVE_VERSIONS), f"{start}..{end}", result)
     print("PASS" if not failures else f"FAIL: {len(failures)} cuts differ (see {out})")
     if failures:
         raise SystemExit(1)

@@ -7,3 +7,4 @@ __pycache__/
 *.dbn
 *.dbn.zst
 *.parquet
+/review/
