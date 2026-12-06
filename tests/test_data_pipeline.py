@@ -151,6 +151,13 @@ def test_forced_roll_when_front_expires():
     assert fronts.loc["2019-03-15"] == "NQM9" and rolls[0].forced_by_expiry
 
 
+def test_contract_code_disambiguates_decades():
+    from klbt.data.futures import contract_code
+    raw = pd.Series(["NQH3", "NQH3", "NQH3-NQM3"])
+    exp = pd.Series([et("2013-03-15 09:30"), et("2023-03-17 09:30"), et("2013-03-15 09:30")])
+    assert list(contract_code(raw, exp)) == ["NQH2013", "NQH2023", "NQH3-NQM3"]
+
+
 # ------------------------------------------------------------------ quality checks
 def test_quality_flags_duplicates_bad_prices_and_missing_rth_minutes():
     t0 = et("2019-03-05 09:30")

@@ -23,7 +23,8 @@ import pandas as pd
 
 from klbt.data.calendar import ET, assign_trade_date, trade_date_boundaries
 
-OUTRIGHT_RE = re.compile(r"^NQ[HMUZ]\d{1,2}$")
+OUTRIGHT_RE = re.compile(r"^NQ[HMUZ]\d{1,4}$")
+RAW_OUTRIGHT_RE = re.compile(r"^NQ([HMUZ])\d{1,2}$")
 TICK = 0.25
 
 
@@ -55,9 +56,18 @@ def dbn_to_frames(ohlcv_path: Path, definition_path: Path) -> tuple[pd.DataFrame
     b = b[valid | b["raw_symbol"].isna()]
     if (b.groupby(["instrument_id", "ts"])["raw_symbol"].nunique() > 1).any():
         raise DataError("instrument_id maps to more than one symbol at the same time")
-    b = b.rename(columns={"raw_symbol": "symbol"})
+    b["symbol"] = contract_code(b["raw_symbol"], b["expiration"])
     b = b.drop(columns=["activation"])
     return b.sort_values(["ts", "instrument_id"]).reset_index(drop=True), d
+
+
+def contract_code(raw_symbol: pd.Series, expiration: pd.Series) -> pd.Series:
+    """Unique contract name. CME raw symbols use a one-digit year (NQZ5 is Dec 2015 *and*
+    Dec 2025), so outrights are renamed with the 4-digit expiry year, e.g. NQZ2015.
+    Spreads and anything else keep the raw symbol."""
+    m = raw_symbol.fillna("").str.extract(RAW_OUTRIGHT_RE)[0]
+    year = expiration.dt.tz_convert("America/New_York").dt.year.astype("Int64").astype(str)
+    return ("NQ" + m + year).where(m.notna(), raw_symbol)
 
 
 def write_parquet(df: pd.DataFrame, path: Path) -> None:
