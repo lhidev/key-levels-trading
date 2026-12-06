@@ -125,6 +125,7 @@ def outrights_summary(out: pd.DataFrame) -> pd.DataFrame:
 
 
 def write_report(s, roll_df, miss, rth, empty, gaps, early, folds, outside, spk, bad, dup, n_out) -> None:
+    miss_df = pd.DataFrame({"date": [d.date() for d in miss]})
     worst = spk["worst"][["ts", "symbol", "close", "ret", "range_pct"]].copy()
     worst["ts"] = worst["ts"].dt.tz_convert(ET).dt.strftime("%Y-%m-%d %H:%M ET")
     worst["ret"] = (worst["ret"] * 100).round(2).astype(str) + "%"
@@ -151,7 +152,7 @@ Roll and adjustment use the Q1/Q2 defaults, which are still pending your approva
 ```
 
 ## Missing sessions (NYSE trading days with no front-contract bars)
-{md_table(pd.DataFrame({{"date": [d.date() for d in miss]}}))}
+{md_table(miss_df)}
 ## Rolls (volume rule, forward additive adjustment)
 {md_table(roll_df, 80)}
 ## Regular-hours minutes missing (09:30 to the NYSE close, front contract)
