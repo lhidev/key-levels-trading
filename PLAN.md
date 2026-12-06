@@ -288,3 +288,21 @@ be used as a substitute.
 4. Build-period report
 5. Validation report + PASS/FAIL per version
 6. Final period: only if one version passes **and** you ask
+
+---
+
+## 7. Databento purchase record (approved 2026-12-06, limit $21)
+
+Re-quoted just before submitting: ohlcv-1m $19.9360 (5,460,744 records) + definition $0.0854
+(103,744 records) = **$20.0214**. Batch download (not streaming), DBN + zstd, one file per job.
+Window: `2013-01-01T00:00:00Z` to `2024-12-31T22:00:00Z` (end exclusive, = 17:00 ET close of the
+last 2024 session, so no 2025 session is included).
+
+| Job ID | Schema | Symbols | Submitted (UTC) |
+|---|---|---|---|
+| `GLBX-20261206-GQ8ET6LBN8` | ohlcv-1m | NQ.FUT (parent) | 2026-12-06 21:44:20 |
+| `GLBX-20261206-4HNDKT5YUT` | definition | NQ.FUT (parent) | 2026-12-06 21:44:22 |
+
+Re-download for free (until about 30 days after the job finishes): `python -m klbt.data.fetch_databento --download-only`,
+or the Databento portal → Download center. **Never resubmit these jobs**; the fetch script checks
+existing jobs and refuses to submit a duplicate.
