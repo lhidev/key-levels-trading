@@ -1,6 +1,9 @@
 # DRAFT — proposed defaults from PLAN.md (Q1-Q29). Not final until the stage-1 answers are in.
 # Once finalised and committed (before any data run), no setting changes to improve results.
 
+paths:
+  data_dir: data                       # gitignored; market data never committed
+
 meta:
   status: draft            # becomes "frozen" when finalised
   timezone: America/New_York
@@ -15,6 +18,16 @@ periods:
 data:
   futures:
     provider: databento
+    purchase:                            # approved 2026-12-06, limit $21, quoted $20.0214
+      dataset: GLBX.MDP3
+      symbols: [NQ.FUT]
+      stype_in: parent
+      schemas: [ohlcv-1m, definition]
+      start: "2013-01-01T00:00:00Z"
+      end: "2024-12-31T22:00:00Z"        # exclusive; 17:00 ET close of last 2024 session
+      job_ids:
+        ohlcv-1m: GLBX-20261206-GQ8ET6LBN8
+        definition: GLBX-20261206-4HNDKT5YUT
     dataset: GLBX.MDP3
     schema: ohlcv-1m
     root: NQ
