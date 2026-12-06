@@ -113,7 +113,7 @@ def run_version(version: str, h: pd.DataFrame, daily: pd.DataFrame, zones: dict[
                     raw = hi[seg].max() + buf * atr[i] if d == SHORT else lo[seg].min() - buf * atr[i]
                     s.stop = ceil_tick(raw, tick) if d == SHORT else floor_tick(raw, tick)
                     s.conf_end, s.conf_close, s.atr_conf = ends[i], cl[i], atr[i]
-                    s.events.append((ends[i], "stop", s.stop))
+                    s.events.append((ends[i], "stop", (s.stop, float(atr[i]))))
                     end_setup(s, i, "confirmed")
                 elif i >= s.deadline_i:
                     end_setup(s, i, "expired", "no_confirmation")
@@ -140,7 +140,7 @@ def run_version(version: str, h: pd.DataFrame, daily: pd.DataFrame, zones: dict[
                         raw = lo[seg].min() - buf * atr[i] if d == LONG else hi[seg].max() + buf * atr[i]
                         s.stop = floor_tick(raw, tick) if d == LONG else ceil_tick(raw, tick)
                         s.conf_end, s.conf_close, s.atr_conf = ends[i], cl[i], atr[i]
-                        s.events.append((ends[i], "stop", s.stop))
+                        s.events.append((ends[i], "stop", (s.stop, float(atr[i]))))
                         end_setup(s, i, "confirmed")
                     elif i >= s.deadline_i:
                         end_setup(s, i, "expired", "no_confirmation")
@@ -185,7 +185,7 @@ def run_version(version: str, h: pd.DataFrame, daily: pd.DataFrame, zones: dict[
                     s.events.append((ends[i], "sweep", (s.extreme, s.swing_level)))
                 else:
                     s.deadline_i = i + vb["sweep_window_bars"]
-                    s.events.append((ends[i], "break", None))
+                    s.events.append((ends[i], "break", float(atr[i])))
                 funnel["setups_started"] += 1
                 live.append(s)
     for s in live:
