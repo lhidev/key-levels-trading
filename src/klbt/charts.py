@@ -211,7 +211,7 @@ function Chart(cv,spec){
     const every=Math.max(1,Math.ceil(n/6));
     for(let i=st.i0;i<st.i1;i++){const b=spec.bars[i];
       if(b[5]){g.save();g.setLineDash([3,3]);g.strokeStyle=css("--muted");g.beginPath();g.moveTo(X(i)-bw/2,T);g.lineTo(X(i)-bw/2,T+ph);g.stroke();g.restore();}
-      if(b[4]&&(i-st.i0)%every===0){g.fillStyle=css("--muted");g.fillText(b[4],Math.max(2,Math.min(W-R-30,X(i)-14)),H-5);}
+      if(b[4]&&(i-st.i0)%every===0&&X(i)-14>=0&&X(i)+16<=W-R+20){g.fillStyle=css("--muted");g.fillText(b[4],X(i)-14,H-5);}
       const up=b[3]>=b[0],col=up?css("--up"):css("--down");g.strokeStyle=col;g.fillStyle=col;
       g.beginPath();g.moveTo(X(i),Y(b[1]));g.lineTo(X(i),Y(b[2]));g.stroke();
       const top=Y(Math.max(b[0],b[3])),h=Math.max(1,Math.abs(Y(b[0])-Y(b[3]))),w=Math.max(1,bw*.65);
