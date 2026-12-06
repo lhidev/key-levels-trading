@@ -1,12 +1,15 @@
-# DRAFT — proposed defaults from PLAN.md (Q1-Q29). Not final until the stage-1 answers are in.
-# Once finalised and committed (before any data run), no setting changes to improve results.
-
-paths:
-  data_dir: data                       # gitignored; market data never committed
+# FROZEN on 2026-12-06, before any strategy run on real data.
+# No rule or setting below may change to improve results. Decisions are referenced to PLAN.md
+# (Q1-Q29) and to the stage-2a decisions D1-D3 in reports/data_quality_findings.md.
 
 meta:
-  status: draft            # becomes "frozen" when finalised
+  status: frozen
+  frozen_on: 2026-12-06
   timezone: America/New_York
+
+paths:
+  data_dir: data                         # gitignored; market data never committed
+  csv_originals_dir: ../market-data-originals   # vendor CSVs stay outside the repo
 
 periods:
   warmup:     {start: 2013-01-02, end: 2014-12-31}   # NQ only, no trades
@@ -14,6 +17,8 @@ periods:
   validation: {start: 2022-01-01, end: 2024-12-31}
   final:      {start: 2025-01-01, end: null}         # never downloaded until explicitly requested
   final_download_allowed: false
+  import_cutoff: 2025-01-01              # every importer drops rows at/after 00:00 ET this day
+  build_ex_2015_sensitivity: {start: 2016-01-01, end: 2021-12-31}   # D2: shown as a check only
 
 data:
   futures:
@@ -24,80 +29,109 @@ data:
       stype_in: parent
       schemas: [ohlcv-1m, definition]
       start: "2013-01-01T00:00:00Z"
-      end: "2024-12-31T22:00:00Z"        # exclusive; 17:00 ET close of last 2024 session
+      end: "2024-12-31T22:00:00Z"        # exclusive (17:00 ET); no 2025 session included
       job_ids:
         ohlcv-1m: GLBX-20261206-GQ8ET6LBN8
         definition: GLBX-20261206-4HNDKT5YUT
-    dataset: GLBX.MDP3
-    schema: ohlcv-1m
     root: NQ
     contract_months: [H, M, U, Z]
+    contract_naming: root_month_expiry_year   # NQZ2015 (CME one-digit years repeat)
     roll:
-      method: volume_prior_session       # Q1
+      method: volume_prior_session       # Q1: roll at 18:00 ET of D if next > front volume in D-1
       allow_roll_back: false
-      gap_window_minutes: 60             # Q2: latest common minute in final 60 min of session
-    adjustment: forward_additive         # past prices never change
+      gap_window_minutes: 60             # Q2: last 60 minutes of actual trading in D-1
+      gap_window_anchor: last_trade      #     (ends at the last 1-min bar of either contract)
+    adjustment: forward_additive         # past prices never change; raw prices kept
+  sessions:
+    trade_date_boundary: "18:00"         # D1: trade date D = [18:00 ET prior trade date, 18:00 ET D)
+    trade_dates: nyse_trading_days       # Q3: CME holiday sessions fold into the next trade date
+    calendars: {futures: CME_Equity, stocks: XNYS}
+    nyse_early_close_flat_reference: true    # Q4
+  hourly:
+    bucketing: clock_hour
+    fold_17h_minutes_into: previous_bar  # D1: 17:00-17:59 ET minutes join the 16:00 bar, else the
+                                         #     trade date's last 1H bar; no separate 17:00 bar
+    last_bar_complete_at: trade_date_boundary   # the trade date's last 1H bar completes at 18:00 ET
+  gaps:
+    warmup_vendor_gaps: use_as_is        # D2 (a): never filled; flagged in reports
+    excluded_trade_dates:                # D3: no entries; setups live on these dates are cancelled
+      - {date: 2015-07-01, reason: "no bars 2015-06-30 18:00-20:45 ET"}
+      - {date: 2018-04-30, reason: "no bars 2018-04-29 18:00-18:30 ET"}
+      - {date: 2019-02-27, reason: "no bars 2019-02-26 19:41-22:45 ET"}
+      - {date: 2020-07-01, reason: "no bars 2020-06-30 18:00-20:00 ET"}
+    real_market_halts: [2020-03-09, 2020-03-12, 2020-03-16, 2020-03-18]   # processed as-is
   stocks:
-    provider: csv                        # swappable: csv | databento | ...
+    provider: csv                        # swappable; not purchased yet
     tickers: [AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA]
     ticker_aliases: {META: [FB]}         # FB until 2022-06-09
     adjustment: split                    # split-adjusted, not dividend-adjusted
   vix:
     provider: csv
     symbol: VIX
-    prior_close_time: "16:15"            # Q7
-  max_staleness_minutes: 5               # Q6
-  calendars:
-    futures: CME_Equity                  # Globex sessions
-    stocks: XNYS                         # stock days and early closes
-    holiday_sessions: fold_into_next     # Q3
-    verify_against_data: true            # Q4
 
-bars:
-  hourly: clock_hour
-  daily_session: {open: "18:00", close: "17:00"}
-
-levels:                                  # daily key levels
-  atr_method: wilder                     # Q9 (applies to daily and 1H)
+levels:                                  # daily key levels, adjusted prices
+  atr_method: wilder                     # Q9 (daily and 1H): seed = SMA of first n TR, then RMA
   daily_atr_period: 14
   pivot_bars_each_side: 3
-  pivot_tie_rule: strict                 # Q10
-  pivot_lookback_sessions: 250
-  qualify_atr_mult: 1.0
-  qualify_window_sessions: 5
+  pivot_rule: left_strict_right_inclusive   # Q10: high > left highs, high >= right highs; lows mirrored
+  pivot_lookback_sessions: 250           # Q11: pivot bar within the last 250 completed sessions
+  qualify_atr_mult: 1.0                  # Q12: vs daily ATR at the pivot bar's close
+  qualify_window_sessions: 5             #      move must occur in sessions p+1..p+5
   zone_min_pivots: 2
-  zone_max_span_atr: 0.25
-  zone_min_width_atr: 0.05
-  zone_build: most_pivots_first          # Q13
-  update_time: daily_close               # Q12
+  zone_max_span_atr: 0.25                # vs daily ATR of the last completed session
+  zone_min_width_atr: 0.05               # widened symmetrically about the midpoint, rounded outward to tick
+  zone_build: most_pivots_first          # Q13: ties -> narrowest span -> most recent pivot -> lower price
+  zone_overlap_includes_touching: true
+  update_time: trade_date_boundary       # Q12/D1: zones rebuilt at 18:00 ET, fixed for the trade date
 
 hourly:
   atr_period: 14
-  stop_buffer_atr: 0.10
+  stop_buffer_atr: 0.10                  # vs 1H ATR at the confirmation bar's close
+  swing_rule: left_strict_right_inclusive   # Q10 applied to 1H swings
 
 version_a:                               # reversal
-  confirm_window_bars: 6
+  sweep_min_ticks_beyond_zone: 1         # Q15
+  confirm_window_bars: 6                 # Q16/Q17
   swing_bars_each_side: 2
 
 version_b:                               # breakout
-  break_atr_mult: 0.25
-  sweep_window_bars: 12
+  break_atr_mult: 0.25                   # Q18: 1H ATR at the break bar's close (incl. that bar)
+  sweep_window_bars: 12                  # Q19/Q20: first sweep only
   confirm_window_bars: 6
 
-filter:
-  enabled: true                          # mandatory
-  strict_zero: true                      # Q8: zero counts as no trade
+setups:
+  one_live_per_overlapping_zone: true    # same version and direction; overlap includes touching
+  live_setup_keeps_its_zone: true        # Q14
+  same_bar_priority: [earliest_sweep, nearest_zone_to_confirmation_close]
+  confirmation_outside_window: end_setup # Q17
+
+filter:                                  # mandatory for every performance result
+  enabled: true
+  mag7_weighting: equal
+  reference_time: "16:00"                # prior regular session; 13:00 on NYSE early closes
+  value: last_completed_1m_bar_close     # bar ending at or before the reference/confirmation time
+  max_staleness_minutes: 5               # Q6
+  strict_zero: true                      # Q8
+  missing_policy: no_trade_and_log       # Q6: missing/stale value or reference close -> no trade
+  stop_if_missing_share_above: 0.01      # stop the run if > 1% of confirmed setups are affected
 
 execution:
-  confirm_close_window: {start: "10:00", end: "15:00"}   # inclusive
+  confirm_close_window: {start: "10:00", end: "15:00"}   # inclusive, ET, NYSE trading days only
+  entry: next_1m_open                    # first 1-min bar starting at/after the confirmation close
   flat_time: "15:55"
-  early_close_flat_minutes_before: 5
-  early_close_reference: XNYS            # Q4
+  early_close_flat_minutes_before: 5     # 12:55 ET when stocks close at 13:00
+  no_entry_at_or_after_flat: true
+  skip_if_entry_open_at_or_beyond_stop: true
+  entry_slippage_in_fill: true           # Q22: fill = open +/- slippage; R = |fill - stop|
   target_r: 2.0
-  max_positions: 1
-  max_losses_per_day: 2                  # Q24: net P&L < 0 counts as a loss
+  round_stop_target_away_from_entry: true
+  exits_checked_from_entry_minute: true
   same_minute_rule: stop_first
+  stop_gap_fill: bar_open                # worse price
   target_gap_fill: target_price          # Q23
+  time_exit: flat_minute_open_or_next_available_open   # Q23: never an earlier price
+  max_positions: 1
+  max_losses_per_day: 2                  # Q24: trade net P&L < 0 counts; day = ET entry date
 
 contract:                                # MNQ economics on NQ prices
   symbol: MNQ
@@ -110,14 +144,37 @@ costs:
   slippage_ticks_per_side: 2
 
 report:
-  bootstrap_resamples: 10000
+  r_definition: net_pnl_over_initial_risk_dollars   # Q25; gross R also shown
+  bootstrap_resamples: 10000             # Q27
   bootstrap_ci: 0.95
-  random_entry_reps: 1000
-  random_entry_beat_percentile: 95       # Q26
+  random_entry_reps: 1000                # Q26
+  random_entry_beat_percentile: 95
   cost_stress_multiplier: 2.0
-  sensitivity_pct: 0.20                  # Q28: list in PLAN.md
   seed: 20261206
-  point_in_time_top7: false              # Q29
+  point_in_time_top7: not_available      # Q29; Mag 7 hindsight listed as a known limitation
+  sensitivity:                           # Q28: one at a time; stress tests only, never adopted
+    levels.pivot_bars_each_side: [2, 4]
+    levels.pivot_lookback_sessions: [200, 300]
+    levels.qualify_atr_mult: [0.8, 1.2]
+    levels.qualify_window_sessions: [4, 6]
+    levels.daily_atr_period: [11, 17]
+    levels.zone_max_span_atr: [0.20, 0.30]
+    levels.zone_min_width_atr: [0.04, 0.06]
+    hourly.atr_period: [11, 17]
+    hourly.stop_buffer_atr: [0.08, 0.12]
+    execution.target_r: [1.6, 2.4]
+    version_a.confirm_window_bars: [5, 7]
+    version_a.swing_bars_each_side: [1, 3]
+    version_b.break_atr_mult: [0.20, 0.30]
+    version_b.sweep_window_bars: [10, 14]
+    version_b.confirm_window_bars: [5, 7]
+
+setup_count_gate:                        # stage 2b, before filter/position/loss limits
+  period: {start: 2015-01-01, end: 2024-12-31}
+  validation_period: {start: 2022-01-01, end: 2024-12-31}
+  min_total: 100
+  min_validation: 30
+  unit: distinct_confirmation_bars_per_version_direction
 
 pass_fail:
   min_trades_build_plus_validation: 100
