@@ -1,0 +1,31 @@
+{
+  "raw_rows_all_instruments": 5460744,
+  "outright_rows": 5052257,
+  "continuous_rows": 4095463,
+  "hourly_bars": 71233,
+  "daily_bars": 3017,
+  "trade_dates_expected": 3020,
+  "missing_sessions": 3,
+  "rolls": 48,
+  "forced_rolls": 0,
+  "key_duplicates": 0,
+  "exact_duplicates": 0,
+  "bad_price_counts": {
+    "nan_price": 0,
+    "nonpositive": 0,
+    "high_below_open_close": 0,
+    "low_above_open_close": 0,
+    "off_tick": 0,
+    "nonpositive_volume": 0
+  },
+  "spikes_flagged": 28,
+  "bars_outside_sessions": 10060,
+  "rth_days_with_missing_minutes": 12,
+  "rth_missing_minutes_total": 2396,
+  "empty_open_hours": 350,
+  "long_gaps": 24,
+  "early_close_rows": 102,
+  "early_close_data_mismatches": 77,
+  "first_bar": "2013-01-02 11:00:00+00:00",
+  "last_bar": "2024-12-31 21:59:00+00:00"
+}
