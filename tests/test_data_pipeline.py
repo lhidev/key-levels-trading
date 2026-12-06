@@ -12,7 +12,7 @@ from klbt.data.calendar import ET, assign_trade_date, flat_time, nyse_schedule
 from klbt.data.futures import DataError, build_continuous, choose_fronts, roll_gaps
 from klbt.data.providers import CSVProvider, FinalPeriodLeak, apply_cutoff, assert_before_cutoff
 
-NYSE = nyse_schedule("2018-01-01", "2024-12-31")
+NYSE = nyse_schedule("2013-01-01", "2024-12-31")
 
 
 def et(s: str) -> pd.Timestamp:
@@ -34,9 +34,13 @@ def tds(start: str, end: str) -> pd.DatetimeIndex:
     ("2019-07-04 12:59", "2019-07-05"),   # July 4 halt session folds into July 5
     ("2019-07-03 13:14", "2019-07-03"),   # early-close day, last CME minute
     ("2021-04-02 09:00", "2021-04-05"),   # Good Friday abbreviated session folds into Monday
+    ("2014-06-11 17:05", "2014-06-11"),   # D1: pre-2015 17:00-17:15 trading stays on its own date
+    ("2018-05-10 17:00", "2018-05-10"),   # D1: stray 17:00 print stays on the closing date
+    ("2019-03-08 17:59", "2019-03-08"),
+    ("2019-03-10 18:00", "2019-03-11"),
 ])
 def test_assign_trade_date(bar_et, expected):
-    td = assign_trade_date(pd.DatetimeIndex([et(bar_et)]), tds("2019-01-01", "2021-12-31"))
+    td = assign_trade_date(pd.DatetimeIndex([et(bar_et)]), tds("2014-01-01", "2021-12-31"))
     assert pd.Timestamp(td[0]) == pd.Timestamp(expected)
 
 
@@ -44,13 +48,14 @@ def test_dst_hour_labels_are_et_clock_hours():
     """09:00-09:59 ET minutes make one 1H bar ending 10:00 ET in both EST and EDT."""
     rows = []
     for day in ["2019-03-08", "2019-03-11"]:          # EST Friday, EDT Monday
-        for m in range(60):
+        for m in list(range(60)) + [120]:             # plus an 11:00 minute so 09:00 is not the last bar
             t = et(f"{day} 09:00") + pd.Timedelta(minutes=m)
             rows.append(dict(ts=t, open=100.0, high=101.0, low=99.0, close=100.0, open_adj=100.0, high_adj=101.0,
                              low_adj=99.0, close_adj=100.0, volume=1, symbol="NQH9", offset=0.0))
     cont = pd.DataFrame(rows)
     cont["trade_date"] = assign_trade_date(cont["ts"], tds("2019-03-01", "2019-03-31"))
     h = B.hourly(cont)
+    h = h[h["hour_start"].dt.tz_convert(ET).dt.hour == 9]
     assert len(h) == 2
     assert list(h["end_et"].dt.strftime("%H:%M")) == ["10:00", "10:00"]
     assert list(h["n_minutes"]) == [60, 60]
@@ -200,3 +205,82 @@ def test_cutoff_guard_raises():
         assert_before_cutoff(df)
     kept, n = apply_cutoff(df)
     assert len(kept) == 0 and n == 1
+
+
+# ------------------------------------------------------------------ D1: 18:00 boundary and folding
+def _cont(minutes_et, symbol="NQU8"):
+    rows = [dict(ts=et(t), open=p, high=p + 1, low=p - 1, close=p, open_adj=p, high_adj=p + 1, low_adj=p - 1,
+                 close_adj=p, volume=1, symbol=symbol, offset=0.0) for t, p in minutes_et]
+    c = pd.DataFrame(rows)
+    c["trade_date"] = assign_trade_date(c["ts"], tds("2014-01-01", "2019-12-31"))
+    return c
+
+
+def test_17h_minutes_fold_into_16h_bar_which_completes_at_1800():
+    c = _cont([("2014-06-10 15:30", 100.0), ("2014-06-10 16:10", 101.0), ("2014-06-10 17:05", 105.0),
+               ("2014-06-10 17:14", 99.0), ("2014-06-10 18:00", 102.0)])
+    h = B.hourly(c)
+    assert not (h["hour_start"].dt.tz_convert(ET).dt.hour == 17).any()        # no separate 17:00 bar
+    b16 = h[(h["trade_date"] == pd.Timestamp("2014-06-10")) & (h["hour_start"].dt.tz_convert(ET).dt.hour == 16)].iloc[0]
+    assert b16["high"] == 106.0 and b16["low"] == 98.0 and b16["close"] == 99.0
+    assert b16["folded_17h_minutes"] == 2 and b16["end_et"].strftime("%H:%M") == "18:00"
+    b15 = h[h["hour_start"].dt.tz_convert(ET).dt.hour == 15].iloc[0]
+    assert b15["end_et"].strftime("%H:%M") == "16:00"
+    nxt = h[h["trade_date"] == pd.Timestamp("2014-06-11")].iloc[0]          # 18:00 bar is the next date
+    assert nxt["open"] == 102.0
+
+
+def test_17h_minutes_fold_into_last_bar_when_no_16h_bar():
+    """Early-close day (2018-11-23): the 13:00 bar is the session's final bar by calendar."""
+    c = _cont([("2018-11-23 12:30", 100.0), ("2018-11-23 13:10", 101.0), ("2018-11-23 17:00", 103.0)])
+    h = B.hourly(c)
+    assert len(h) == 2
+    last = h.iloc[-1]
+    assert last["hour_start"].tz_convert(ET).hour == 13 and last["close"] == 103.0
+    assert last["end_et"].strftime("%H:%M") == "18:00" and not last["fold_into_completed_bar"]
+    assert h.iloc[0]["end_et"].strftime("%H:%M") == "13:00"
+
+
+def test_fold_into_already_completed_bar_is_flagged():
+    c = _cont([("2019-03-08 14:30", 100.0), ("2019-03-08 17:00", 103.0)])     # normal day, no 16:00 bar
+    h = B.hourly(c)
+    assert h.iloc[0]["fold_into_completed_bar"]
+
+
+def test_final_bar_status_does_not_depend_on_later_data():
+    full = _cont([("2019-03-08 09:30", 100.0), ("2019-03-08 10:30", 101.0), ("2019-03-08 16:30", 102.0)])
+    m, h, _ = B.point_in_time(full, et("2019-03-08 11:00"))
+    _, hf, _ = B.point_in_time(full, None)
+    assert list(h["end"]) == list(hf["end"].iloc[:2])                         # 10:00 bar ends 11:00 in both
+
+
+def test_daily_bar_spans_1800_to_1800_and_completes_at_1800():
+    c = _cont([("2019-03-07 18:00", 100.0), ("2019-03-08 16:59", 110.0), ("2019-03-08 17:30", 90.0)])
+    d = B.daily(c)
+    assert len(d) == 1 and d["close"].iloc[0] == 90.0 and d["low"].iloc[0] == 89.0
+    assert d["end"].iloc[0] == et("2019-03-08 18:00")
+
+
+def test_point_in_time_drops_incomplete_bars():
+    c = _cont([("2019-03-08 09:00", 100.0), ("2019-03-08 09:59", 101.0), ("2019-03-08 10:30", 102.0),
+               ("2019-03-08 16:30", 103.0)])
+    m, h, d = B.point_in_time(c, et("2019-03-08 10:45"))
+    assert len(m) == 3 and list(h["end_et"].dt.strftime("%H:%M")) == ["10:00"] and len(d) == 0
+    m, h, d = B.point_in_time(c, et("2019-03-08 17:59"))
+    assert list(h["end_et"].dt.strftime("%H:%M")) == ["10:00", "11:00"] and len(d) == 0   # 16:00 bar not done
+    m, h, d = B.point_in_time(c, et("2019-03-08 18:00"))
+    assert len(h) == 3 and len(d) == 1
+
+
+def test_roll_gap_window_is_last_60_minutes_of_actual_trading():
+    """Both contracts last trade at 16:59 on D-1 (and a stray 17:00 print on the old one); the
+    gap uses the latest common minute inside the 60 minutes before the last trade."""
+    days = ["2019-03-04", "2019-03-05", "2019-03-06"]
+    rows = make_contract("NQH9", 1, days, dict(zip(days, [900, 300, 300])), 1000.0, "2019-03-15 09:30",
+                         minutes=("16:20", "16:40"))
+    rows += make_contract("NQM9", 2, days, dict(zip(days, [300, 900, 900])), 1010.0, "2019-06-21 09:30",
+                          minutes=("16:20", "16:41"))
+    rows.append(dict(ts=et("2019-03-05 17:00"), instrument_id=1, symbol="NQH9", open=1000.0, high=1000.0,
+                     low=1000.0, close=1000.0, volume=1, expiration=et("2019-03-15 09:30")))
+    _, _, rolls, _ = build_continuous(pd.DataFrame(rows), tds("2019-03-04", "2019-03-06"), 60)
+    assert rolls[0].gap_time_utc == et("2019-03-05 16:20")   # window 16:01-17:00; 16:40/16:41 not common

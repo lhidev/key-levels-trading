@@ -7,8 +7,9 @@ Roll (PLAN.md Q1 default, pending approval):
   A roll forced by F's expiry is flagged in the report.
 
 Adjustment (Q2 default, pending approval):
-  gap = close(F) - close(N) at the latest minute in the final `gap_window_minutes` of trade date
-  D-1 in which both contracts have a bar. Offsets accumulate forward: the first contract has
+  gap = close(F) - close(N) at the latest minute, within the last `gap_window_minutes` of actual
+  trading in trade date D-1 (window ending at the last 1-min bar of either contract), in which
+  both contracts have a bar. Offsets accumulate forward: the first contract has
   offset 0 and later contracts get offset_prev + gap, so past prices never change. With no
   common minute, raise (never invent a price).
 """
@@ -129,22 +130,25 @@ def choose_fronts(out: pd.DataFrame, trade_dates: pd.DatetimeIndex) -> tuple[pd.
 
 def roll_gaps(out: pd.DataFrame, events: list[dict], trade_dates: pd.DatetimeIndex,
               window_minutes: int) -> list[Roll]:
-    bounds = pd.Series(trade_date_boundaries(trade_dates), index=trade_dates)
     td_pos = {d: i for i, d in enumerate(trade_dates)}
     rolls, offset = [], 0.0
-    by_sym = {s: g.set_index("ts")["close"] for s, g in out.groupby("symbol")}
+    by_sym = {s: g for s, g in out.groupby("symbol")}
     for e in events:
         prev = trade_dates[td_pos[e["trade_date"]] - 1]
-        end = bounds[prev]
-        start = end - pd.Timedelta(minutes=window_minutes)
         a = by_sym[e["old"]]
         b = by_sym[e["new"]]
+        a = a[a["trade_date"] == prev].set_index("ts")["close"]
+        b = b[b["trade_date"] == prev].set_index("ts")["close"]
+        if len(a) == 0 or len(b) == 0:
+            raise DataError(f"Roll {e['old']}->{e['new']}: a contract has no bars on {prev.date()}")
+        end = max(a.index.max(), b.index.max()) + pd.Timedelta(minutes=1)   # end of actual trading
+        start = end - pd.Timedelta(minutes=window_minutes)
         a = a[(a.index >= start) & (a.index < end)]
         b = b[(b.index >= start) & (b.index < end)]
         common = a.index.intersection(b.index)
         if len(common) == 0:
             raise DataError(f"No common minute for roll {e['old']}->{e['new']} in the final "
-                            f"{window_minutes} min of {prev.date()}")
+                            f"{window_minutes} min of trading on {prev.date()}")
         t = common.max()
         gap = float(a[t] - b[t])
         offset += gap

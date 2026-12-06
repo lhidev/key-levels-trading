@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from klbt.data.calendar import ET, CME_EARLY_CLOSE, SESSION_CLOSE
+from klbt.data.calendar import ET, expected_cme_close
 
 TICK = 0.25
 
@@ -52,13 +52,15 @@ def missing_sessions(cont: pd.DataFrame, nyse: pd.DataFrame, start, end) -> list
 
 
 def outside_sessions(cont: pd.DataFrame, cme: pd.DataFrame) -> pd.DataFrame:
-    """Bars at 17:00-17:59 ET, on Saturdays, Sunday before 18:00, or not inside any CME
-    calendar session (with the calendar's early close extended to 13:15 ET)."""
+    """Bars after CME's close (17:15 ET before 2015-09-19, 17:00 ET after) and before 18:00 ET,
+    on Saturdays, Sunday before 18:00, or not inside any CME calendar session (calendar early
+    closes extended to 13:15 ET). Flagged only; D1 folds 17:xx bars into the prior 1H bar."""
     et = cont["ts"].dt.tz_convert(ET)
     hhmm = et.dt.hour * 60 + et.dt.minute
     wd = et.dt.weekday
-    maint = (hhmm >= 17 * 60) & (hhmm < 18 * 60)
-    weekend = (wd == 5) | ((wd == 6) & (hhmm < 18 * 60)) | ((wd == 4) & (hhmm >= 17 * 60))
+    close_min = pd.Series(17 * 60, index=cont.index).where(cont["trade_date"] >= pd.Timestamp("2015-09-19"), 17 * 60 + 15)
+    maint = (hhmm >= close_min) & (hhmm < 18 * 60)
+    weekend = (wd == 5) | ((wd == 6) & (hhmm < 18 * 60)) | ((wd == 4) & (hhmm >= 18 * 60))
     opens = cme["market_open"].dt.tz_convert("UTC").values.astype("datetime64[ns]")
     closes = cme["market_close"].dt.tz_convert("UTC")
     # tolerate the known 13:00-vs-13:15 calendar error on early closes
@@ -126,21 +128,30 @@ def long_gaps(cont: pd.DataFrame, cme: pd.DataFrame, min_open_minutes: int = 30)
 
 
 def early_close_check(daily: pd.DataFrame, nyse: pd.DataFrame, cme: pd.DataFrame) -> pd.DataFrame:
-    """Compare each trade date's last bar end with CME's actual rule (17:00 ET, or 13:15 ET on
-    NYSE early-close days) and with the CME_Equity calendar library."""
+    """Compare each trade date's last bar end with CME's actual close (17:15 ET until 2015-09-18,
+    17:00 ET after, 13:15 ET on NYSE early-close days) and with the CME_Equity calendar library.
+    A last bar ending a few minutes early (no trade in the final minutes) is reported as 'early'."""
     d = daily.set_index("trade_date")
     rows = []
     cme_close = cme["market_close"]
     for td, r in d.iterrows():
         et_last = r["last_end"].tz_convert(ET)
         early = bool(nyse.loc[td, "early_close"]) if td in nyse.index else None
-        expected = (td + (CME_EARLY_CLOSE if early else SESSION_CLOSE)).tz_localize(ET)
+        expected = (td + expected_cme_close(td, bool(early))).tz_localize(ET)
         lib = cme_close.get(td)
         if et_last != expected or (lib is not None and lib != expected):
+            if et_last == expected:
+                status = "match"
+            elif expected - pd.Timedelta(minutes=15) <= et_last < expected:
+                status = "early (no trades in final minutes)"
+            elif et_last > expected and (et_last - expected) <= pd.Timedelta(minutes=60):
+                status = "late print after close (folded, D1)"
+            else:
+                status = "MISMATCH"
             rows.append(dict(trade_date=td.date(), nyse_early_close=early, data_last_bar_end=et_last.strftime("%H:%M"),
                              expected_cme=expected.strftime("%H:%M"),
                              calendar_lib=lib.strftime("%H:%M") if lib is not None else "no session",
-                             data_vs_expected="match" if et_last == expected else "MISMATCH"))
+                             data_vs_expected=status))
     return pd.DataFrame(rows)
 
 
