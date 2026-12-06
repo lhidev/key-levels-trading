@@ -38,7 +38,8 @@ Design choices that serve honesty:
 - **Results are reproducible.** Every run records its git commit, config hash, version, period
   and results in `runs.csv`. The runner refuses to start if the working tree is dirty, so the
   logged commit is exactly the code that ran.
-- **Keys** come from `DATABENTO_API_KEY` (and similar for other providers). They are never
+- **Keys** come from `DATABENTO_API_KEY` (and similar for other providers). In this cloud
+  container the proxy injects the real key, so the variable only holds a placeholder. Keys are never
   logged and never written to disk.
 - **MNQ economics on NQ data.** MNQ only listed in May 2019, so signals and prices come from NQ
   (same index, same price), and P&L uses MNQ specs ($2/pt, 0.25 tick).
@@ -241,15 +242,22 @@ close available for every trading day 2015-2024). A gap stops the run, and I rep
 
 ## 4. Cost quote
 
-I **can't give you exact quotes yet**. This container has no Databento key, and its network
-blocks Databento and the other vendors' sites.
-- **Databento NQ ohlcv-1m, 2013-2024, all quarterly outrights (~12 years):** ohlcv-1m is
-  Databento's smallest schema. I estimate roughly 10-15M records (~0.5-1 GB uncompressed). Their
-  GLBX historical rate is advertised "from $0.50/GB", but the per-schema rate isn't published.
-  I expect this to be small and possibly inside the free credit for new accounts, but **I haven't
-  verified that.** Their `metadata.get_cost` call is free and buys nothing, so once a key is
-  available here I'll replace this estimate with the exact figure and confirm the exact
-  coverage dates with `metadata.get_dataset_range`.
+**Databento, exact, from the free `metadata.get_cost` call (2026-12-06). Nothing bought.**
+Their GLBX historical rate for ohlcv-1m is $70/GB.
+
+| Request (2013-01-01 to 2025-01-01, end exclusive) | Records | Billable | Cost |
+|---|---|---|---|
+| NQ.FUT parent, ohlcv-1m (all NQ contracts incl. spreads) | 5,460,744 | 0.306 GB | **$19.94** |
+| NQ.FUT parent, definition (expiries, for the roll) | 103,744 | 0.054 GB | **$0.09** |
+| **Total for the NQ plan** | | | **≈ $20.03** |
+| (for reference) NQ.v.0 continuous only | 4,094,774 | 0.229 GB | $14.95 |
+| (for reference) XNAS.ITCH 7 stocks, 2018-05 → 2024 only | 8,436,748 | 0.472 GB | $5.28 |
+
+Coverage confirmed via `metadata.get_dataset_range`: GLBX.MDP3 ohlcv-1m from 2010-06-06 ✅;
+XNAS.ITCH from 2018-05-01 only ❌ (2015-2018 missing, prices not split-adjusted).
+Databento has no VIX index data. XCBF.PITCH is CFE VIX *futures*, a different series, and won't
+be used as a substitute.
+
 - **VIX + 7 stocks (FirstRate or similar):** price not verified. Please check the vendor's page,
   or allow the container to reach it.
 - **Point-in-time top 7:** not quoted (see Q29).
