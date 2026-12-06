@@ -1,0 +1,113 @@
+# DRAFT — proposed defaults from PLAN.md (Q1-Q29). Not final until the stage-1 answers are in.
+# Once finalised and committed (before any data run), no setting changes to improve results.
+
+meta:
+  status: draft            # becomes "frozen" when finalised
+  timezone: America/New_York
+
+periods:
+  warmup:     {start: 2013-01-02, end: 2014-12-31}   # NQ only, no trades
+  build:      {start: 2015-01-01, end: 2021-12-31}
+  validation: {start: 2022-01-01, end: 2024-12-31}
+  final:      {start: 2025-01-01, end: null}         # never downloaded until explicitly requested
+  final_download_allowed: false
+
+data:
+  futures:
+    provider: databento
+    dataset: GLBX.MDP3
+    schema: ohlcv-1m
+    root: NQ
+    contract_months: [H, M, U, Z]
+    roll:
+      method: volume_prior_session       # Q1
+      allow_roll_back: false
+      gap_window_minutes: 60             # Q2: latest common minute in final 60 min of session
+    adjustment: forward_additive         # past prices never change
+  stocks:
+    provider: csv                        # swappable: csv | databento | ...
+    tickers: [AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA]
+    ticker_aliases: {META: [FB]}         # FB until 2022-06-09
+    adjustment: split                    # split-adjusted, not dividend-adjusted
+  vix:
+    provider: csv
+    symbol: VIX
+    prior_close_time: "16:15"            # Q7
+  max_staleness_minutes: 5               # Q6
+  calendars:
+    futures: CME_Equity                  # Globex sessions
+    stocks: XNYS                         # stock days and early closes
+    holiday_sessions: fold_into_next     # Q3
+    verify_against_data: true            # Q4
+
+bars:
+  hourly: clock_hour
+  daily_session: {open: "18:00", close: "17:00"}
+
+levels:                                  # daily key levels
+  atr_method: wilder                     # Q9 (applies to daily and 1H)
+  daily_atr_period: 14
+  pivot_bars_each_side: 3
+  pivot_tie_rule: strict                 # Q10
+  pivot_lookback_sessions: 250
+  qualify_atr_mult: 1.0
+  qualify_window_sessions: 5
+  zone_min_pivots: 2
+  zone_max_span_atr: 0.25
+  zone_min_width_atr: 0.05
+  zone_build: most_pivots_first          # Q13
+  update_time: daily_close               # Q12
+
+hourly:
+  atr_period: 14
+  stop_buffer_atr: 0.10
+
+version_a:                               # reversal
+  confirm_window_bars: 6
+  swing_bars_each_side: 2
+
+version_b:                               # breakout
+  break_atr_mult: 0.25
+  sweep_window_bars: 12
+  confirm_window_bars: 6
+
+filter:
+  enabled: true                          # mandatory
+  strict_zero: true                      # Q8: zero counts as no trade
+
+execution:
+  confirm_close_window: {start: "10:00", end: "15:00"}   # inclusive
+  flat_time: "15:55"
+  early_close_flat_minutes_before: 5
+  early_close_reference: XNYS            # Q4
+  target_r: 2.0
+  max_positions: 1
+  max_losses_per_day: 2                  # Q24: net P&L < 0 counts as a loss
+  same_minute_rule: stop_first
+  target_gap_fill: target_price          # Q23
+
+contract:                                # MNQ economics on NQ prices
+  symbol: MNQ
+  point_value: 2.0
+  tick_size: 0.25
+  quantity: 1
+
+costs:
+  commission_round_trip: 1.50
+  slippage_ticks_per_side: 2
+
+report:
+  bootstrap_resamples: 10000
+  bootstrap_ci: 0.95
+  random_entry_reps: 1000
+  random_entry_beat_percentile: 95       # Q26
+  cost_stress_multiplier: 2.0
+  sensitivity_pct: 0.20                  # Q28: list in PLAN.md
+  seed: 20261206
+  point_in_time_top7: false              # Q29
+
+pass_fail:
+  min_trades_build_plus_validation: 100
+  min_trades_validation: 30
+  validation_net_profit_gt: 0
+  min_share_variants_profitable: 0.80
